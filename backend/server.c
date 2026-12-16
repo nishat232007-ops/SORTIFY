@@ -19,7 +19,7 @@
     #define closeSocket close
 #endif
 
-#define SERVER_PORT 8080
+#define DEFAULT_SERVER_PORT 8080
 #define REQ_BUFFER_SIZE 65536
 #define RESP_BUFFER_SIZE (2 * 1024 * 1024)
 
@@ -329,6 +329,7 @@ static void handleClient(SocketHandle client, char *respBuf) {
     closeSocket(client);
 }
 
+
 int main(void) {
 #ifdef _WIN32
     WSADATA wsaData;
@@ -337,6 +338,16 @@ int main(void) {
         return 1;
     }
 #endif
+
+    int serverPort = DEFAULT_SERVER_PORT;
+    char *portEnv = getenv("PORT");
+
+    if (portEnv != NULL && portEnv[0] != '\0') {
+        int requestedPort = atoi(portEnv);
+        if (requestedPort >= 1 && requestedPort <= 65535) {
+            serverPort = requestedPort;
+        }
+    }
 
     char *respBuf = (char *)malloc(RESP_BUFFER_SIZE);
     if (!respBuf) {
@@ -352,23 +363,25 @@ int main(void) {
     }
 
     int opt = 1;
-    setsockopt(serverSock, SOL_SOCKET, SO_REUSEADDR, (const char *)&opt, sizeof(opt));
+    setsockopt(serverSock, SOL_SOCKET, SO_REUSEADDR,
+               (const char *)&opt, sizeof(opt));
 
     struct sockaddr_in serverAddr;
     memset(&serverAddr, 0, sizeof(serverAddr));
     serverAddr.sin_family = AF_INET;
     serverAddr.sin_addr.s_addr = INADDR_ANY;
-    serverAddr.sin_port = htons(SERVER_PORT);
+    serverAddr.sin_port = htons((unsigned short)serverPort);
 
-    if (bind(serverSock, (struct sockaddr *)&serverAddr, sizeof(serverAddr)) < 0) {
-        fprintf(stderr, "Failed to bind to port %d. Is another server running?\n", SERVER_PORT);
+    if (bind(serverSock, (struct sockaddr *)&serverAddr,
+             sizeof(serverAddr)) < 0) {
+        fprintf(stderr, "Failed to bind to port %d.\n", serverPort);
         closeSocket(serverSock);
         free(respBuf);
         return 1;
     }
 
     if (listen(serverSock, 16) < 0) {
-        fprintf(stderr, "Failed to listen on port %d.\n", SERVER_PORT);
+        fprintf(stderr, "Failed to listen on port %d.\n", serverPort);
         closeSocket(serverSock);
         free(respBuf);
         return 1;
@@ -376,7 +389,7 @@ int main(void) {
 
     printf("==============================================\n");
     printf("  SORTIFY C Backend Server\n");
-    printf("  Listening on http://localhost:%d\n", SERVER_PORT);
+    printf("  Listening on port %d\n", serverPort);
     printf("  Endpoints:\n");
     printf("    GET  /api/health\n");
     printf("    POST /api/sort\n");
@@ -386,17 +399,26 @@ int main(void) {
     while (1) {
         struct sockaddr_in clientAddr;
         socklen_t clientLen = sizeof(clientAddr);
-        SocketHandle clientSock = accept(serverSock, (struct sockaddr *)&clientAddr, &clientLen);
+
+        SocketHandle clientSock = accept(
+            serverSock,
+            (struct sockaddr *)&clientAddr,
+            &clientLen
+        );
+
         if (clientSock == INVALID_SOCK) {
             continue;
         }
+
         handleClient(clientSock, respBuf);
     }
 
     free(respBuf);
     closeSocket(serverSock);
+
 #ifdef _WIN32
     WSACleanup();
 #endif
+
     return 0;
 }
